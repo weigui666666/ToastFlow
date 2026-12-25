@@ -20,7 +20,7 @@ partial class ToastFlow
         locateOnClick = !testing && Equals(Microsoft.Win32.Registry.GetValue(Pref,"LocateOnClick",0),1);
         collectOnly = !testing && Equals(Microsoft.Win32.Registry.GetValue(Pref,"CollectOnly",0),1);
         var target = new F.ToolStripMenuItem("点击通知正文");
-        var choices = new [] { "打开来源应用", "打开系统通知中心", "定位原通知 / 回复（实验性）" };
+        var choices = new [] { "切换到已有窗口（不启动应用）", "打开系统通知中心", "定位原通知 / 回复（实验性）" };
         for(int i=0;i<choices.Length;i++)
         {
             int index=i;

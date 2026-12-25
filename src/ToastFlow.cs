@@ -45,9 +45,14 @@ partial class ToastFlow : Window
     double? drag;
     HashSet<string> seen;
     UserNotificationListener listener;
+    static readonly Dictionary<string, Brush> palette = new Dictionary<string, Brush>();
     static Brush Ink(string c)
     {
-        return (Brush)new BrushConverter().ConvertFromString(c);
+        Brush brush;
+        if (palette.TryGetValue(c, out brush)) return brush;
+        brush = (Brush)new BrushConverter().ConvertFromString(c);
+        brush.Freeze();
+        return palette[c] = brush;
     }
 
     static void Put(Canvas p, UIElement e, double x, double y)
@@ -72,7 +77,20 @@ partial class ToastFlow : Window
 
     static void Move(Animatable a, DependencyProperty k, double v)
     {
-        a.BeginAnimation(k, new DoubleAnimation(v, TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 210 : 0)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        // Keep the destination as the base value so duplicate layouts cannot restart a tween.
+        if ((double)a.GetAnimationBaseValue(k) == v) return;
+        double from = (double)a.GetValue(k);
+        a.SetValue(k, v);
+        if (!SystemParameters.ClientAreaAnimation || from == v)
+        {
+            a.BeginAnimation(k, null);
+            return;
+        }
+        a.BeginAnimation(k, new DoubleAnimation(from, v, TimeSpan.FromMilliseconds(210))
+        {
+            FillBehavior = FillBehavior.Stop,
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
     }
 
     const string Pref = @"HKEY_CURRENT_USER\Software\ToastFlow";
@@ -322,6 +340,7 @@ partial class ToastFlow : Window
                 BorderThickness = new Thickness(1),
                 BorderBrush = Ink("#445068"),
                 Background = Ink(i == 0 ? "#192336" : "#273449"),
+                SnapsToDevicePixels = false,
                 RenderTransform = g,
                 ClipToBounds = true
             };
@@ -451,7 +470,7 @@ partial class ToastFlow : Window
             return;
         if (locateOnClick) { QueueCenter(note); return; }
         if (centerOnClick) { QueueCenter(); return; }
-        if (!TryOpenNote(note, LaunchApplication))
+        if (!TryOpenNote(note, ExistingWindow.Focus))
         {
             NoTarget();
             return;
@@ -471,7 +490,17 @@ partial class ToastFlow : Window
 
     void NoTarget()
     {
-        MessageBox.Show("无法打开来源应用，卡片已保留。请按 Win + N 查看原通知。", "ToastFlow");
+        if (!IsVisible) return;
+        var hint = new ToolTip {
+            Content = "未能确认已切换到已有窗口。已保留卡片，可按 Win + N 查看原通知。",
+            PlacementTarget = deck,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse,
+            IsHitTestVisible = false, StaysOpen = true
+        };
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        timer.Tick += (s, e) => { timer.Stop(); hint.IsOpen = false; };
+        hint.IsOpen = true;
+        timer.Start();
     }
 
     void Release(double x, double y)
@@ -615,25 +644,34 @@ partial class ToastFlow : Window
         Expand(deck.IsMouseOver);
     }
 
-    bool dark;
+    bool dark, themeReady;
     string fg, muted, accent;
     void Theme()
     {
-        dark = ((int)Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) == 0);
+        bool nextDark = ((int)Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) == 0);
+        if (themeReady && nextDark == dark) return;
+        themeReady = true;
+        dark = nextDark;
         fg = dark ? "#FFFFFF" : "#191919";
         muted = dark ? "#D2D2D2" : "#5A5A5A";
         accent = dark ? "#66CEFF" : "#0067C0";
+        var background = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(dark ? "#FA2E2E2E" : "#F9F3F3F3"), (Color)ColorConverter.ConvertFromString(dark ? "#FA242424" : "#F6EDEFF6"), 80);
+        var stroke = Ink(dark ? "#454545" : "#BEBEBE");
+        var shadow = new System.Windows.Media.Effects.DropShadowEffect
+        {
+            BlurRadius = 8,
+            ShadowDepth = 3,
+            Direction = 270,
+            Opacity = dark ? .32 : .16
+        };
+        background.Freeze();
+        stroke.Freeze();
+        shadow.Freeze();
         foreach (var b in layers)
         {
-            b.Background = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(dark ? "#FA2E2E2E" : "#F9F3F3F3"), (Color)ColorConverter.ConvertFromString(dark ? "#FA242424" : "#F6EDEFF6"), 80);
-            b.BorderBrush = Ink(dark ? "#454545" : "#BEBEBE");
-            b.Effect = new System.Windows.Media.Effects.DropShadowEffect
-            {
-                BlurRadius = 14,
-                ShadowDepth = 3,
-                Direction = 270,
-                Opacity = dark ? .32 : .16
-            };
+            b.Background = background;
+            b.BorderBrush = stroke;
+            b.Effect = shadow;
         }
     }
 
@@ -868,13 +906,14 @@ partial class ToastFlow : Window
             Btn(p, "\uE712", "暂停此应用的提醒", single || i == 0 ? 282 : 322, 8, () => More(n));
             if (single || i == 0)
                 Btn(p, "\uE711", single ? "仅关闭这条通知" : "关闭全部卡片", 322, 8, () => CloseNote(n));
-            if (i == 0)
+            if (i == 0 && dir != 0 && SystemParameters.ClientAreaAnimation)
             {
-                var tr = new TranslateTransform(dir * 48, 0);
-                p.RenderTransform = tr;
+                // Move the card as a unit, not the text inside its shadow.
+                var tr = (TranslateTransform)((TransformGroup)layer.RenderTransform).Children[1];
+                tr.BeginAnimation(TranslateTransform.XProperty, null);
+                tr.X = dir * 24;
                 Move(tr, TranslateTransform.XProperty, 0);
-                if (dir != 0 && SystemParameters.ClientAreaAnimation)
-                    p.BeginAnimation(OpacityProperty, new DoubleAnimation(.35, 1, TimeSpan.FromMilliseconds(170)));
+                layer.BeginAnimation(OpacityProperty, new DoubleAnimation(.35, 1, TimeSpan.FromMilliseconds(170)) { FillBehavior = FillBehavior.Stop });
             }
         }
 
@@ -1007,7 +1046,7 @@ partial class ToastFlow : Window
             return;
         }
 
-        Place();
+        Place(false);
         Draw(1);
         Show();
         RaiseCards();

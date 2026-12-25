@@ -120,7 +120,7 @@ partial class ToastFlow
         Require(!TryOpenNote(click,idValue=>true),"stale click");
         Require(!ValidApp("demo:unknown") && !ValidApp("https://example.invalid") &&
             !ValidApp("..") && !ValidApp(null) && ValidApp("Sample.Package_123!App"),"app identity");
-        Require(Marshal.SizeOf(typeof(ExecuteInfo))==(IntPtr.Size==8?112:60),"shell layout");
+        Require(Marshal.SizeOf(typeof(ExistingWindow.Value))==(IntPtr.Size==8?24:16),"property value layout");
         Console.WriteLine("PASS 100000 unique records, 10 duplicates, 30 materialized; routing, replay, 2000 queue changes, activation inputs");
     }
 }

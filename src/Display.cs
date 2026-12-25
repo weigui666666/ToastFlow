@@ -74,7 +74,7 @@ partial class ToastFlow
         }));
     }
 
-    void Place()
+    void Place(bool redraw = true)
     {
         var screen = follow ? F.Screen.FromPoint(F.Cursor.Position) : F.Screen.PrimaryScreen;
         if (screen == null) return;
@@ -88,12 +88,14 @@ partial class ToastFlow
         canvasHeight = p.LogicalHeight;
         deck.Width = 388;
         deck.Height = canvasHeight;
-        deck.LayoutTransform = new ScaleTransform(p.Scale, p.Scale);
+        var scale = deck.LayoutTransform as ScaleTransform;
+        if (scale == null || scale.ScaleX != p.Scale)
+            deck.LayoutTransform = new ScaleTransform(p.Scale, p.Scale);
         Width = p.Width * 96.0 / dpi;
         Height = p.Height * 96.0 / dpi;
         var hwnd = new WindowInteropHelper(this).EnsureHandle();
         SetWindowPos(hwnd, IntPtr.Zero, p.X, p.Y, p.Width, p.Height, 0x14);
-        if (IsVisible)
+        if (redraw && IsVisible)
             Draw(0);
     }
 }

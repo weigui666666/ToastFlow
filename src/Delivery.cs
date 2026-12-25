@@ -87,36 +87,4 @@ partial class ToastFlow
         pos = Math.Max(0, notes.IndexOf(anchor));
     }
 
-    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
-    struct ExecuteInfo
-    {
-        public int size, mask;
-        public IntPtr owner;
-        public string verb, file, parameters, directory;
-        public int show;
-        public IntPtr instance, item, className, classKey;
-        public uint hotKey;
-        public IntPtr icon, process;
-    }
-    [DllImport("shell32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
-    static extern int SHParseDisplayName(string name, IntPtr ctx, out IntPtr item, uint flags, IntPtr attrs);
-    [DllImport("shell32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
-    static extern bool ShellExecuteExW(ref ExecuteInfo info);
-
-    static bool LaunchApplication(string id)
-    {
-        if (!ValidApp(id)) return false;
-        IntPtr item = IntPtr.Zero;
-        try
-        {
-            if (SHParseDisplayName(@"shell:AppsFolder\" + id, IntPtr.Zero, out item, 0, IntPtr.Zero) < 0 ||
-                item == IntPtr.Zero) return false;
-            // SEE_MASK_INVOKEIDLIST | SEE_MASK_FLAG_NO_UI. Use the shell item,
-            // not a command line, and never pass the notification body.
-            var info = new ExecuteInfo { size = Marshal.SizeOf(typeof(ExecuteInfo)), mask = 0x40c,
-                item = item, show = 1 };
-            return ShellExecuteExW(ref info);
-        }
-        finally { if (item != IntPtr.Zero) Marshal.FreeCoTaskMem(item); }
-    }
 }

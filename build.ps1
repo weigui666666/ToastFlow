@@ -33,3 +33,9 @@ if($Test){
  & .\bin\StackingTests.exe
  if($LASTEXITCODE){throw 'Stacking tests failed'}
 }
+if($Test){
+ & $csc /nologo /out:bin\WindowTests.exe src\ExistingWindow.cs tests\WindowTests.cs
+ if($LASTEXITCODE){throw 'Window test build failed'}
+ & .\bin\WindowTests.exe
+ if($LASTEXITCODE){throw 'Window tests failed'}
+}
