@@ -1,4 +1,4 @@
-﻿# ToastFlow 1.0.0 运行依赖
+﻿# ToastFlow 1.0.1 运行依赖
 
 建议使用 Windows 11 24H2 或更高版本（x64）。下载 ToastFlow.exe 或解压便携包即可使用，图标已嵌入程序。发行版未做代码签名。
 

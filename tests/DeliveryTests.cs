@@ -9,6 +9,20 @@ partial class ToastFlow
     static void Require(bool ok, string issue) { if (!ok) throw new Exception(issue); }
     internal void StressDelivery()
     {
+        var profileData=new List<byte>(new byte[20]);
+        profileData[16]=67; profileData[17]=66; profileData[18]=1;
+        string sampleId="Synthetic.App!Main";
+        profileData.Add((byte)sampleId.Length);
+        profileData.AddRange(System.Text.Encoding.Unicode.GetBytes(sampleId));
+        profile=profileData.ToArray();
+        Require(PriorityMatch(profile,sampleId.ToLowerInvariant()) && !PriorityMatch(profile,"Synthetic.App") &&
+            !PriorityMatch(profile,"Other") && !PriorityMatch(new byte[0],sampleId),"priority match");
+        PresentBatch(new List<Note>{new Note("A","Test","",""){id=sampleId}},()=>{throw new Exception("duplicate sound");});
+        Require(notes.Count==0 && !IsVisible,"duplicate banner");
+        profile=null;
+        Require(BannerDuration().TotalSeconds==3,"timeout");
+        Require(!tray.ContextMenuStrip.Items.Cast<System.Windows.Forms.ToolStripItem>().Any(i=>i.Text=="收起菜单"),"tray");
+        Console.WriteLine("PASS synthetic priority filtering, sound, timeout and tray");
         Require(Marshal.SizeOf(typeof(CenterInput))==(IntPtr.Size==8?40:28),"input layout");
         Require(CenterShortcut(k=>false, events=>{
             Require(events.Select(x=>x.key.code).SequenceEqual(new ushort[]{91,78,78,91}),"shortcut");

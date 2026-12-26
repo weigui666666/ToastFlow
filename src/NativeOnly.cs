@@ -60,5 +60,5 @@ partial class ToastFlow
         pos=Math.Min(pos,notes.Count-1);
         Draw(0);
     }
-    bool SkipLocal(Note n){return nativeOnly.ContainsKey(n.id)||Muted(n);}
+    bool SkipLocal(Note n){return nativeOnly.ContainsKey(n.id)||PriorityMatch(profile,n.id)||Muted(n);}
 }

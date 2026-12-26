@@ -60,6 +60,8 @@ partial class ToastFlow
 
     void PresentBatch(List<Note> fresh, Action sound)
     {
+        fresh.RemoveAll(SkipLocal);
+        if(fresh.Count==0)return;
         bool keep = expanded && IsVisible;
         MergeBatch(fresh, keep);
         if (collectOnly)

@@ -13,6 +13,10 @@ $csc=Join-Path $f 'csc.exe'
 & $csc /nologo /target:winexe /platform:anycpu /optimize+ /win32icon:assets\app.ico /win32manifest:src\app.manifest /out:bin\ToastFlow.exe @refs (Get-ChildItem src\*.cs).FullName
 if($LASTEXITCODE){throw 'Build failed'}
 if($Test){
+ & $csc /nologo /target:exe /define:GUIDE /main:EdgeTests /out:bin\EdgeTests.exe @refs (Get-ChildItem src\*.cs).FullName tests\EdgeTests.cs
+ if($LASTEXITCODE){throw 'Edge test build failed'}
+ & .\bin\EdgeTests.exe
+ if($LASTEXITCODE){throw 'Edge tests failed'}
  & $csc /nologo /target:exe /main:DeliveryTests /out:bin\DeliveryTests.exe @refs (Get-ChildItem src\*.cs).FullName tests\DeliveryTests.cs
  if($LASTEXITCODE){throw 'Delivery test build failed'}
  & .\bin\DeliveryTests.exe

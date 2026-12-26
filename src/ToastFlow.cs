@@ -35,6 +35,7 @@ partial class ToastFlow : Window
     }
 
     List<Note> notes = new List<Note>();
+    readonly Border[] lips = new Border[2];
     Border[] layers = new Border[30];
     Canvas deck = new Canvas();
     F.NotifyIcon tray = new F.NotifyIcon();
@@ -327,6 +328,16 @@ partial class ToastFlow : Window
         UseLayoutRounding = true;
         SnapsToDevicePixels = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        // Empty rims cannot leak content through the translucent front card.
+        for (int i = 2; i > 0; i--)
+        {
+            double width = 364 * (1 - i * .032);
+            var rim = lips[i-1] = new Border {
+                Width = width, Height = 6, CornerRadius = new CornerRadius(6,6,0,0),
+                BorderThickness = new Thickness(1,1,1,0), Visibility = Visibility.Collapsed
+            };
+            Put(deck, rim, 12 + (364 - width) / 2, 0);
+        }
         for (int i = layers.Length - 1; i >= 0; i--)
         {
             var g = new TransformGroup();
@@ -382,13 +393,14 @@ partial class ToastFlow : Window
             pressed = null;
         };
         hide.Interval = BannerDuration();
-        hide.Tick += (s, e) => Dismiss();
+        hide.Tick += (s, e) => { if (!expanded) Fly(true); };
         poll.Interval = TimeSpan.FromMilliseconds(650);
         poll.Tick += async (s, e) => await Read();
         tray.Icon = System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);
         tray.Text = "ToastFlow · 点击查看卡片";
         var m = new F.ContextMenuStrip();
         Options(m);
+        AddTimeout(m);
         SetupScreen(m);
         SetupStacking();
         altTimer.Interval = TimeSpan.FromMilliseconds(40);
@@ -408,14 +420,15 @@ partial class ToastFlow : Window
         m.Items.Add(showCards);
         m.Items.Add("示例通知", null, (s, e) => Demo());
         listen = new F.ToolStripMenuItem("开启接管…");
-        listen.Click += async (s, e) =>
+        listen.Click += (s, e) =>
         {
             if (live)
                 Stop();
             else
-                await Connect();
+                ShowGuide(false);
         };
         m.Items.Add(listen);
+        m.Items.Add("通知授权引导…", null, (s, e) => ShowGuide(true));
         clearCards.Click += (s, e) => Clear();
         m.Items.Add(clearCards);
         m.Items.Add("退出", null, (s, e) => Application.Current.Shutdown());
@@ -429,7 +442,7 @@ partial class ToastFlow : Window
                 e.Handled = true;
             }
         };
-        m.Items.Add("收起菜单", null, (s, e) => m.Close());
+        WatchAppearance(m);
         tray.MouseClick += (s, e) =>
         {
             if (e.Button != F.MouseButtons.Left)
@@ -546,17 +559,22 @@ partial class ToastFlow : Window
         deck.Background = expanded ? Ink("#01000000") : null;
         double top = BottomEdge - Offset(shown);
         deck.Clip = expanded ? new RectangleGeometry(new Rect(0, Math.Max(0, top), 388, canvasHeight)) : null;
+        for (int j = 0; j < lips.Length; j++)
+        {
+            lips[j].Visibility = !expanded && shown > j + 1 ? Visibility.Visible : Visibility.Collapsed;
+            Canvas.SetTop(lips[j], BottomEdge - layers[0].Height - 6 * (j + 1));
+        }
         for (int i = 0; i < layers.Length; i++)
         {
-            layers[i].Visibility = i < shown && (expanded || i < 3) ? Visibility.Visible : Visibility.Collapsed;
+            layers[i].Visibility = i < shown && (expanded || i == 0) ? Visibility.Visible : Visibility.Collapsed;
             if (i >= shown)
                 continue;
             var g = (TransformGroup)layers[i].RenderTransform;
             double scale = expanded ? 1 : 1 - i * .032;
             Move(g.Children[0], ScaleTransform.ScaleXProperty, scale);
             var shift = (TranslateTransform)g.Children[1];
-            double target = expanded ? -Offset(i) : layers[0].Height - layers[i].Height - i * 6;
-            if (expanded && (wasExpanded || testing))
+            double target = expanded ? -Offset(i) : 0;
+            if (!expanded || wasExpanded || testing)
             {
                 // Reflow immediately when heights change during scrolling or dismissal.
                 shift.BeginAnimation(TranslateTransform.YProperty, null);
@@ -648,15 +666,15 @@ partial class ToastFlow : Window
     string fg, muted, accent;
     void Theme()
     {
-        bool nextDark = ((int)Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) == 0);
+        bool nextDark = DarkMode();
         if (themeReady && nextDark == dark) return;
         themeReady = true;
         dark = nextDark;
         fg = dark ? "#FFFFFF" : "#191919";
         muted = dark ? "#D2D2D2" : "#5A5A5A";
         accent = dark ? "#66CEFF" : "#0067C0";
-        var background = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(dark ? "#FA2E2E2E" : "#F9F3F3F3"), (Color)ColorConverter.ConvertFromString(dark ? "#FA242424" : "#F6EDEFF6"), 80);
-        var stroke = Ink(dark ? "#454545" : "#BEBEBE");
+        var background = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(dark ? "#FD303030" : "#FDF9F9F9"), (Color)ColorConverter.ConvertFromString(dark ? "#FC272727" : "#FCF1F3F7"), 80);
+        var stroke = Ink(dark ? "#505050" : "#D3D5DA");
         var shadow = new System.Windows.Media.Effects.DropShadowEffect
         {
             BlurRadius = 8,
@@ -667,6 +685,7 @@ partial class ToastFlow : Window
         background.Freeze();
         stroke.Freeze();
         shadow.Freeze();
+        foreach (var rim in lips) { rim.Background = background; rim.BorderBrush = stroke; }
         foreach (var b in layers)
         {
             b.Background = background;
@@ -804,6 +823,12 @@ partial class ToastFlow : Window
             };
             menuOpen = true;
             Layout();
+            if(dark) {
+                win.Background=Ink("#282828");
+                box.Background=Ink("#383838");
+                box.Foreground=Brushes.White;
+                box.CaretBrush=Brushes.White;
+            }
             win.ShowDialog();
             menuOpen = false;
             Expand(deck.IsMouseOver);
@@ -820,6 +845,7 @@ partial class ToastFlow : Window
             if (IsVisible)
                 Expand(deck.IsMouseOver);
         };
+        MenuPalette(m,dark);
         m.IsOpen = true;
     }
 
@@ -858,15 +884,15 @@ partial class ToastFlow : Window
             else if (live)
             {
                 var letter = String.IsNullOrWhiteSpace(n.app) ? "?" : System.Globalization.StringInfo.GetNextTextElement(n.app.Trim()).ToUpperInvariant();
-                var label = Txt(letter, 10, "#FFFFFF", 16);
+                var label = Txt(letter, 12, fg, 16);
                 label.TextAlignment = TextAlignment.Center;
                 label.VerticalAlignment = VerticalAlignment.Center;
-                Put(p, new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(4), Background = Ink("#3367AD"), Child = label, ToolTip = n.app }, 15, 14);
+                Put(p, new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Child = label, ToolTip = n.app }, 15, 14);
             }
             else
             {
                 string glyph = live ? "\uE7F4" : n.app == "日历" ? "\uE787" : n.app == "文件传输" ? "\uE8B7" : n.app == "邮件" ? "\uE715" : n.app == "天气" ? "\uE753" : "\uE823";
-                Put(p, new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(4), Background = Ink(live ? "#0067C0" : n.app == "日历" ? "#0078D4" : n.app == "文件传输" ? "#B86A00" : "#7852BA"), Child = Glyph(glyph, 11, "#FFFFFF", 16) }, 15, 14);
+                Put(p, new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(4), Background = Brushes.Transparent, Child = Glyph(glyph, 14, accent, 16) }, 15, 14);
             }
 
             var row = new StackPanel
@@ -1017,6 +1043,7 @@ partial class ToastFlow : Window
     {
         hide.Stop();
         Hide();
+        ResetFlight();
         hide.Stop();
         single = hover = expanded = false;
         deck.Background = null;
@@ -1025,8 +1052,9 @@ partial class ToastFlow : Window
 
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
     static extern bool ReadParameter(uint action, uint parameter, out uint result, uint flags);
-    static TimeSpan BannerDuration()
+    TimeSpan BannerDuration()
     {
+        if (bannerSeconds > 0) return TimeSpan.FromSeconds(bannerSeconds);
         uint seconds;
         if (ReadParameter(0x2016, 0, out seconds, 0) && seconds >= 1 && seconds <= 86400)
             return TimeSpan.FromSeconds(seconds);
@@ -1047,7 +1075,8 @@ partial class ToastFlow : Window
         }
 
         Place(false);
-        Draw(1);
+        Draw(0);
+        Fly(false);
         Show();
         RaiseCards();
         Expand(deck.IsMouseOver);
@@ -1084,13 +1113,11 @@ partial class ToastFlow : Window
 
     async System.Threading.Tasks.Task Connect()
     {
-        if (MessageBox.Show("仅在 Windows 请勿打扰（仅优先通知）开启时展示新消息。关闭请勿打扰会暂停接管，重新开启会恢复。\n\n不会改系统设置或删除原消息。优先通知可能重复，提示音默认关闭。仅在内存保留最近 30 张卡片。\n\n允许读取并接管通知吗？", "ToastFlow", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
-            return;
         listen.Enabled = false;
         try
         {
             listener = UserNotificationListener.Current;
-            if (listener.GetAccessStatus() != UserNotificationListenerAccessStatus.Allowed && await listener.RequestAccessAsync() != UserNotificationListenerAccessStatus.Allowed)
+            if (listener.GetAccessStatus() != UserNotificationListenerAccessStatus.Allowed)
                 throw new Exception("未获得通知读取权限。");
             Clear();
             live = true;
@@ -1100,7 +1127,6 @@ partial class ToastFlow : Window
             {
                 poll.Start();
                 RefreshMenu();
-                MessageBox.Show(paused ? "接管已就绪。请按 Win + N 开启请勿打扰。" : "接管已开启。右键托盘图标可以更换按键和提示音。", "ToastFlow");
             }
         }
         catch (Exception ex)
@@ -1150,6 +1176,7 @@ partial class ToastFlow : Window
             var all = await listener.GetNotificationsAsync(NotificationKinds.Toast);
             if (token != epoch) return;
             if (!Dnd()) { PauseLocal(); return; }
+            RefreshPriority();
             var keys = new HashSet<string>();
             var sources = new Dictionary<Note, UserNotification>();
             long now = historyTime.ElapsedMilliseconds;
@@ -1159,11 +1186,12 @@ partial class ToastFlow : Window
                 {
                     try
                     {
+                        var info = n.AppInfo;
+                        if (PriorityMatch(profile,info.AppUserModelId)) return null;
                         var b = n.Notification.Visual.GetBinding(KnownNotificationBindings.ToastGeneric);
                         if (b == null) return null;
                         var lines = b.GetTextElements().Select(x => x.Text).Where(x => !string.IsNullOrWhiteSpace(x)).ToArray();
                         if (lines.Length == 0) return null;
-                        var info = n.AppInfo;
                         var note = new Note(info.DisplayInfo.DisplayName ?? "应用", lines[0],
                             string.Join("  ", lines.Skip(1)), n.CreationTime.ToLocalTime().ToString("HH:mm"));
                         note.originalLines = lines;
@@ -1354,7 +1382,7 @@ partial class ToastFlow : Window
             if (args.Contains("--demo"))
                 w.Demo();
             else
-                app.Startup += async (s, e) => await w.Connect();
+                app.Startup += (s, e) => w.ShowGuide(args.Contains("--guide"));
             return app.Run();
         }
     }
