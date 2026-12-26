@@ -340,9 +340,7 @@ partial class ToastFlow : Window
         }
         for (int i = layers.Length - 1; i >= 0; i--)
         {
-            var g = new TransformGroup();
-            g.Children.Add(new ScaleTransform(1, 1, 182, 54));
-            g.Children.Add(new TranslateTransform());
+            var g = new TranslateTransform();
             var b = layers[i] = new Border
             {
                 Width = 364,
@@ -404,7 +402,7 @@ partial class ToastFlow : Window
         SetupScreen(m);
         SetupStacking();
         altTimer.Interval = TimeSpan.FromMilliseconds(40);
-        altTimer.Tick += (s, e) => SetAlt(AltDown());
+        altTimer.Tick += (s, e) => { SettleOnInput(); SetAlt(AltDown()); };
         IsVisibleChanged += (s, e) =>
         {
             if (IsVisible && !testing)
@@ -553,6 +551,8 @@ partial class ToastFlow : Window
     {
         bool wasExpanded = expanded;
         expanded = hover || single || menuOpen;
+        if (expanded && compositor != null && compositor.Active)
+            ResetFlight();
         hide.Stop();
         if (!expanded && IsVisible)
             hide.Start();
@@ -569,10 +569,9 @@ partial class ToastFlow : Window
             layers[i].Visibility = i < shown && (expanded || i == 0) ? Visibility.Visible : Visibility.Collapsed;
             if (i >= shown)
                 continue;
-            var g = (TransformGroup)layers[i].RenderTransform;
-            double scale = expanded ? 1 : 1 - i * .032;
-            Move(g.Children[0], ScaleTransform.ScaleXProperty, scale);
-            var shift = (TranslateTransform)g.Children[1];
+            // Hidden cards have no visible scale transition; only animate expansion.
+            if (i == 0) continue;
+            var shift = (TranslateTransform)layers[i].RenderTransform;
             double target = expanded ? -Offset(i) : 0;
             if (!expanded || wasExpanded || testing)
             {
@@ -859,8 +858,10 @@ partial class ToastFlow : Window
         for (int i = 0; i < layers.Length; i++)
         {
             var layer = layers[i];
+            if ((full || i >= notes.Count) && layer.Child == null && layer.Visibility == Visibility.Collapsed)
+                continue;
             layer.Child = null;
-            layer.Visibility = i < notes.Count ? Visibility.Visible : Visibility.Collapsed;
+            // Visibility is applied once, after measuring, in Layout().
             layer.Tag = null;
             if (full || i >= notes.Count)
                 continue;
@@ -935,7 +936,7 @@ partial class ToastFlow : Window
             if (i == 0 && dir != 0 && SystemParameters.ClientAreaAnimation)
             {
                 // Move the card as a unit, not the text inside its shadow.
-                var tr = (TranslateTransform)((TransformGroup)layer.RenderTransform).Children[1];
+                var tr = (TranslateTransform)layer.RenderTransform;
                 tr.BeginAnimation(TranslateTransform.XProperty, null);
                 tr.X = dir * 24;
                 Move(tr, TranslateTransform.XProperty, 0);
@@ -1064,6 +1065,30 @@ partial class ToastFlow : Window
         return TimeSpan.FromSeconds(5);
     }
 
+    bool warmed;
+    void WarmCards()
+    {
+        if (warmed || testing || IsVisible || live || notes.Count != 0) return;
+        warmed = true;
+        // Prepare the hidden HWND and text layout at idle. Never show a test card.
+        try { Place(false); }
+        catch (System.ComponentModel.Win32Exception) { return; }
+        PrepareFlight();
+        var sample = new Note("ToastFlow", "通知", "Aa 文字", "");
+        try
+        {
+            notes.Add(sample);
+            Draw(0);
+            deck.Measure(new Size(deck.Width, deck.Height));
+            deck.Arrange(new Rect(0, 0, deck.Width, deck.Height));
+        }
+        finally
+        {
+            notes.Remove(sample);
+            Draw(0);
+        }
+    }
+
     void Open()
     {
         hide.Interval = BannerDuration();
@@ -1078,6 +1103,7 @@ partial class ToastFlow : Window
         Draw(0);
         Fly(false);
         Show();
+        SettleOnInput();
         RaiseCards();
         Expand(deck.IsMouseOver);
     }
@@ -1248,8 +1274,8 @@ partial class ToastFlow : Window
             double lowerTop = BottomEdge + 8;
             for (int i = 0; i < shown; i++)
             {
-                var group = (TransformGroup)layers[i].RenderTransform;
-                double y = Canvas.GetTop(layers[i]) + ((TranslateTransform)group.Children[1]).Y;
+                var shift = (TranslateTransform)layers[i].RenderTransform;
+                double y = Canvas.GetTop(layers[i]) + shift.Y;
                 if (Math.Abs(lowerTop - (y + layers[i].Height) - 8) > .01) return false;
                 lowerTop = y;
             }
@@ -1382,7 +1408,11 @@ partial class ToastFlow : Window
             if (args.Contains("--demo"))
                 w.Demo();
             else
-                app.Startup += (s, e) => w.ShowGuide(args.Contains("--guide"));
+                app.Startup += (s, e) =>
+                {
+                    w.ShowGuide(args.Contains("--guide"));
+                    w.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(w.WarmCards));
+                };
             return app.Run();
         }
     }

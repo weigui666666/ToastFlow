@@ -16,6 +16,17 @@ partial class ToastFlow
 
     static IconPair ResolveIcon(string root, string id)
     {
+        // A listener can supply an AUMID without a usable Package object.
+        // Resolve it before falling back to a shell tile with a baked-in plate.
+        if (String.IsNullOrEmpty(root) && !String.IsNullOrEmpty(id) && id.IndexOf('!') > 0)
+        {
+            try
+            {
+                var info = Windows.ApplicationModel.AppInfo.GetFromAppUserModelId(id);
+                if (info != null) root = info.Package.InstalledLocation.Path;
+            }
+            catch (Exception) { }
+        }
         if (!String.IsNullOrEmpty(root))
         {
             try

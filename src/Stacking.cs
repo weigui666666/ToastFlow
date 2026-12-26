@@ -22,7 +22,7 @@ partial class ToastFlow
         stackTimer.Tick += (s,e) =>
         {
             if (--ticksLeft <= 0) stackTimer.Stop();
-            if (!IsVisible || MenuShowing || !IsLoaded) return;
+            if (!IsVisible || MenuShowing || !IsLoaded || (compositor!=null && compositor.Active)) return;
             var self = new WindowInteropHelper(this).Handle;
             for (int i = 0; i < (expanded ? shown : 1); i++)
             {

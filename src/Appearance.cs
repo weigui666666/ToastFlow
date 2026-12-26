@@ -18,15 +18,54 @@ partial class ToastFlow
             @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))==0; }
         catch { return false; }
     }
+    NativeFlight compositor;
+    bool useWpf;
+    void PrepareFlight()
+    {
+        if(useWpf || compositor!=null || testing || !SystemParameters.ClientAreaAnimation ||
+            SystemParameters.IsRemoteSession) return;
+        try
+        {
+            compositor=new NativeFlight(new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle());
+            compositor.Prepare();
+        }
+        catch(Exception ex){ ReleaseFlight(ex); }
+    }
+    void ReleaseFlight(Exception error)
+    {
+        if(compositor!=null)compositor.Dispose();
+        compositor=null;
+        if(error!=null)
+        {
+            useWpf=true;
+            System.Diagnostics.Debug.WriteLine(error);
+#if TIMING
+            Console.WriteLine(error);
+#endif
+        }
+    }
+    void SettleOnInput()
+    {
+        // Reuse the existing key timer, not a per-frame managed animation.
+        if(compositor==null || !compositor.Active || compositor.Exiting)return;
+        if(compositor.Touches(F.Cursor.Position))compositor.Cancel();
+    }
     void ResetFlight()
     {
         flightId++;
+        if(compositor!=null)compositor.Cancel();
         flight.BeginAnimation(TranslateTransform.XProperty,null);
-        deck.BeginAnimation(OpacityProperty,null);
+        layers[0].BeginAnimation(OpacityProperty,null);
         deck.IsHitTestVisible=true;
     }
     void Fly(bool leaving)
     {
+        // A burst updates the existing visual instead of hiding and restarting it.
+        if(!leaving && IsVisible && compositor!=null && compositor.Active)
+        {
+            if(compositor.Exiting) ResetFlight();
+            return;
+        }
         double start=flight.X;
         ResetFlight();
         if(testing || !SystemParameters.ClientAreaAnimation)
@@ -35,10 +74,25 @@ partial class ToastFlow
             return;
         }
         int id=flightId;
+        if(!expanded && !single && !menuOpen)
+        {
+            PrepareFlight();
+            if(compositor!=null)
+            {
+                try
+                {
+                    if(leaving)hide.Stop();
+                    compositor.Play(leaving,canvasHeight,layers[0].Height,
+                        leaving ? (Action)delegate { if(id==flightId)Dismiss(); } : null);
+                    return;
+                }
+                catch(Exception ex){ ReleaseFlight(ex); }
+            }
+        }
         double distance=Math.Max(388,deck.ActualWidth);
-        var duration=TimeSpan.FromMilliseconds(leaving?165:310);
+        var duration=TimeSpan.FromMilliseconds(leaving?165:300);
         var path=new DoubleAnimation(leaving?start:distance,leaving?distance:0,duration) {
-            EasingFunction=new ExponentialEase {Exponent=leaving?3.0:5.5,EasingMode=leaving?EasingMode.EaseIn:EasingMode.EaseOut}
+            EasingFunction=new ExponentialEase {Exponent=leaving?3.0:3.5,EasingMode=leaving?EasingMode.EaseIn:EasingMode.EaseOut}
         };
         if(leaving)
         {
@@ -48,7 +102,7 @@ partial class ToastFlow
         }
         else path.FillBehavior=FillBehavior.Stop;
         flight.BeginAnimation(TranslateTransform.XProperty,path);
-        deck.BeginAnimation(OpacityProperty,new DoubleAnimation(leaving?1:0,leaving?0:1,
+        layers[0].BeginAnimation(OpacityProperty,new DoubleAnimation(leaving?1:0,leaving?0:1,
             TimeSpan.FromMilliseconds(leaving?105:85)) {
                 BeginTime=TimeSpan.FromMilliseconds(leaving?60:0),
                 FillBehavior=leaving?FillBehavior.HoldEnd:FillBehavior.Stop });
@@ -96,7 +150,7 @@ partial class ToastFlow
         IsVisibleChanged+=delegate {timer.IsEnabled=IsVisible||guide!=null;};
         timer.IsEnabled=IsVisible;
         paletteTimer=timer;
-        Closed+=delegate {timer.Stop();};
+        Closed+=delegate {timer.Stop(); ReleaseFlight(null);};
     }
     DispatcherTimer paletteTimer;
     static void MenuPalette(ContextMenu menu,bool night)

@@ -85,6 +85,8 @@ partial class ToastFlow
         if (GetDpiForMonitor(MonitorFromPoint(new System.Drawing.Point(work.Left + 1, work.Top + 1), 2), 0, out dpi, out dy) != 0 || dpi == 0)
             dpi = 96;
         var p = Placement.Fit(work, dpi);
+        if (compositor != null && compositor.Active && (redraw || canvasHeight != p.LogicalHeight))
+            ResetFlight();
         canvasHeight = p.LogicalHeight;
         deck.Width = 388;
         deck.Height = canvasHeight;

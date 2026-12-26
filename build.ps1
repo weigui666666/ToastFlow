@@ -1,5 +1,5 @@
 ﻿# SPDX-License-Identifier: GPL-3.0-only
-param([switch]$Test,[string]$SdkRoot)
+param([switch]$Test,[string]$SdkRoot,[switch]$TestMotion)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $f=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
@@ -42,4 +42,11 @@ if($Test){
  if($LASTEXITCODE){throw 'Window test build failed'}
  & .\bin\WindowTests.exe
  if($LASTEXITCODE){throw 'Window tests failed'}
+}
+
+if($TestMotion){
+ & $csc /nologo /target:exe /optimize+ /main:FlightTests /win32manifest:src\app.manifest /out:bin\FlightTests.exe @refs (Get-ChildItem src\*.cs).FullName tests\FlightTests.cs
+ if($LASTEXITCODE){throw 'Motion test build failed'}
+ & .\bin\FlightTests.exe
+ if($LASTEXITCODE){throw 'Motion tests failed'}
 }
